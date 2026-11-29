@@ -2194,6 +2194,51 @@
   }
 
   // --------------------------------------------------
+  // CHIUSURA SETTIMANALE (domenica 19:00, ora di Roma)
+  // --------------------------------------------------
+
+  const CHALLENGE_TIMEZONE = "Europe/Rome";
+  const CHALLENGE_END_HOUR = 19;      // la sfida si chiude la domenica alle 19:00
+  const SUNDAY_REMINDER_HOUR = 8;     // il promemoria compare la domenica dalle 08:00
+
+  // Giorno della settimana (0 = domenica) e ora attuale a Roma
+  function getChallengeClock() {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: CHALLENGE_TIMEZONE,
+      weekday: "short",
+      hour: "numeric",
+      hourCycle: "h23"
+    }).formatToParts(new Date());
+
+    const weekday = parts.find(part => part.type === "weekday")?.value;
+    const hour = Number(parts.find(part => part.type === "hour")?.value);
+
+    const days = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+    return { day: days[weekday], hour };
+  }
+
+  function sundayReminderStorageKey() {
+    return `fitTogether.sundayReminderRead.${currentUser?.id || "user"}`;
+  }
+
+  function isSundayReminderRead(weekStart) {
+    try {
+      return localStorage.getItem(sundayReminderStorageKey()) === weekStart;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function markSundayReminderRead(weekStart) {
+    try {
+      localStorage.setItem(sundayReminderStorageKey(), weekStart);
+    } catch (error) {
+      console.warn("FIT TOGETHER: impossibile salvare lo stato del promemoria:", error);
+    }
+  }
+
+  // --------------------------------------------------
   // NUTRIZIONE
   // --------------------------------------------------
 
@@ -2526,6 +2571,40 @@
       </button>
     ` : "";
 
+    // Chiusura settimanale: dalla domenica alle 19:00 (ora di Roma) fino a lunedì 00:00
+    const challengeClock = getChallengeClock();
+
+    const challengeClosed =
+      challengeClock.day === 0 &&
+      challengeClock.hour >= CHALLENGE_END_HOUR;
+
+    // Promemoria della domenica: dalle 08:00 fino alla chiusura, finché non viene aperto
+    const sundayReminder =
+      challengeClock.day === 0 &&
+      challengeClock.hour >= SUNDAY_REMINDER_HOUR &&
+      challengeClock.hour < CHALLENGE_END_HOUR &&
+      !isSundayReminderRead(week.start);
+
+    const sundayReminderHtml = sundayReminder ? `
+      <button
+        type="button"
+        class="ft-notification-item unread"
+        style="display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;cursor:pointer;font:inherit;"
+        data-action="open-sunday-reminder"
+      >
+        <div>⏰ Conclusione challenge settimanale</div>
+
+        <p style="margin:5px 0;">
+          Oggi alle ${CHALLENGE_END_HOUR}:00 si chiude la sfida della settimana:
+          carica le tue attività entro la scadenza.
+        </p>
+
+        <div class="ft-small">
+          CW${getISOWeekInfo(week.start).week} · Nuova · Tocca per aprire
+        </div>
+      </button>
+    ` : "";
+
     const workoutCounts = {};
 
     members.forEach(member => {
@@ -2536,7 +2615,76 @@
     });
 
     const approvedCount = workoutCounts[ownMember.id] || 0;
-    const unreadCount = notifications.length + (weightReminder ? 1 : 0);
+
+    // Risultato della sfida (visibile solo dopo la chiusura, secondo il regolamento)
+    let challengeResultHtml = "";
+
+    if (challengeClosed) {
+      const results = members.map(member => ({
+        name: member.display_name || "Partner",
+        count: workoutCounts[member.id] || 0,
+        pending: workouts.filter(workout =>
+          workout.member_id === member.id &&
+          workout.status === "pending"
+        ).length
+      }));
+
+      const completed = results.filter(item => item.count >= 3);
+      const notCompleted = results.filter(item => item.count < 3);
+      const hasPending = results.some(item => item.pending > 0);
+
+      const joinNames = list => list.map(item => item.name).join(" e ");
+
+      let tone = "info";
+      let icon = "❤️";
+      let title = "";
+      let text = "";
+
+      if (!notCompleted.length) {
+        tone = "success";
+        icon = "🥗";
+        title = members.length === 2
+          ? "Entrambi avete completato la sfida!"
+          : "Tutti avete completato la sfida!";
+        text = "Concedetevi una cena fuori e dividete il conto a metà.";
+      } else if (!completed.length) {
+        tone = "info";
+        icon = "❤️";
+        title = "Nessuno ha completato la sfida.";
+        text = "Niente cena: donate 10 € a testa a un'associazione benefica a vostra scelta.";
+      } else {
+        tone = "warning";
+        icon = "😉";
+
+        title = `${joinNames(completed)} ${completed.length > 1 ? "hanno" : "ha"} completato la sfida, ${joinNames(notCompleted)} no.`;
+        text = `${joinNames(notCompleted)} ${notCompleted.length > 1 ? "offrono" : "offre"} la cena a ${joinNames(completed)}.`;
+      }
+
+      challengeResultHtml = `
+        <p style="margin:13px 0 0;">
+          <strong>🏁 Sfida della settimana conclusa</strong>
+        </p>
+
+        <div class="ft-rule-card ${tone}">
+          <h3>${icon} ${escapeHtml(title)}</h3>
+          <p>${escapeHtml(text)}</p>
+        </div>
+
+        <p class="ft-subtitle" style="margin-top:12px;">
+          ${results.map(item => `${escapeHtml(item.name)}: ${item.count}/3`).join(" · ")}
+        </p>
+
+        ${hasPending ? `
+          <p class="ft-stats-note">
+            Ci sono allenamenti ancora in attesa di approvazione: il risultato può cambiare dopo la revisione.
+          </p>
+        ` : ""}
+      `;
+    }
+    const unreadCount =
+      notifications.length +
+      (weightReminder ? 1 : 0) +
+      (sundayReminder ? 1 : 0);
 
     const memberCards = members.map(member => {
       const count = workoutCounts[member.id] || 0;
@@ -3734,20 +3882,22 @@
             ${formatDate(week.start)} – ${formatDate(week.end)}
           </p>
 
-          <p style="margin:13px 0 0;">
-            Ogni partecipante deve completare 3 allenamenti approvati.
-          </p>
+          ${challengeClosed ? challengeResultHtml : `
+            <p style="margin:13px 0 0;">
+              Ogni partecipante deve completare 3 allenamenti approvati.
+            </p>
 
-          <div style="margin-top:14px;">
-            <strong>Il tuo progresso: ${approvedCount}/3</strong>
+            <div style="margin-top:14px;">
+              <strong>Il tuo progresso: ${approvedCount}/3</strong>
 
-            <div class="ft-progress">
-              <div
-                class="ft-progress-fill"
-                style="width:${Math.min(approvedCount, 3) / 3 * 100}%;"
-              ></div>
+              <div class="ft-progress">
+                <div
+                  class="ft-progress-fill"
+                  style="width:${Math.min(approvedCount, 3) / 3 * 100}%;"
+                ></div>
+              </div>
             </div>
-          </div>
+          `}
 
         </div>
 
@@ -3904,7 +4054,7 @@
             </button>
           </div>
 
-          ${renderNotifications(notifications, reminderHtml)}
+          ${renderNotifications(notifications, sundayReminderHtml + reminderHtml)}
 
         </div>
 
@@ -4148,6 +4298,14 @@
     if (action === "nav-fitness" || action === "open-weight-reminder") {
       markWeightReminderRead(getWeekRange().start);
       currentView = "fitness-goal";
+      selectedWorkoutId = null;
+      await loadDashboard(currentUser);
+      return;
+    }
+
+    if (action === "open-sunday-reminder") {
+      markSundayReminderRead(getWeekRange().start);
+      currentView = "home";
       selectedWorkoutId = null;
       await loadDashboard(currentUser);
       return;
