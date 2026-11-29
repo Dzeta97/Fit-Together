@@ -154,6 +154,15 @@
     `;
   }
 
+  function brandHtml(name = "FIT TOGETHER") {
+    return `
+      <div class="ft-brand">
+        <div class="ft-brand-logo">FT</div>
+        <h2 class="ft-heading">${escapeHtml(name)}</h2>
+      </div>
+    `;
+  }
+
   function getPlanSlots(plan) {
     const slots = [
       {
@@ -1106,6 +1115,44 @@
         color:#14764f;
       }
 
+      /* BRAND (logo nella scheda) */
+
+      .ft-brand {
+        display:flex;
+        align-items:center;
+        gap:10px;
+        margin-top:8px;
+        min-width:0;
+      }
+
+      .ft-brand-logo {
+        flex:0 0 auto;
+        width:40px;
+        height:40px;
+        display:grid;
+        place-items:center;
+        border-radius:13px;
+        background:var(--accent, #36b58a);
+        color:#08271d;
+        font-size:17px;
+        font-weight:900;
+      }
+
+      .ft-brand .ft-heading {
+        min-width:0;
+      }
+
+      /* L'intestazione grande della pagina (logo, titolo, slogan) resta visibile
+         solo in login e in creazione/unione sfida; nella dashboard viene nascosta. */
+
+      body:has(#challengeCard:not(.hidden)) main > header {
+        display:none;
+      }
+
+      body:has(#challengeCard #createForm) main > header {
+        display:block;
+      }
+
       .ft-hidden {
         display:none !important;
       }
@@ -1142,6 +1189,8 @@
 
     challengeCard.innerHTML = `
       <div class="ft-dashboard">
+        ${brandHtml()}
+
         <div class="ft-panel">
           <button class="ft-button ft-secondary" data-action="back">
             ← Torna alla dashboard
@@ -1385,6 +1434,8 @@
 
     challengeCard.innerHTML = `
       <div class="ft-dashboard">
+        ${brandHtml()}
+
         <div class="ft-panel">
 
           <button class="ft-button ft-secondary" data-action="back">
@@ -3941,9 +3992,7 @@
           <div>
             <p class="ft-subtitle">LA VOSTRA SFIDA</p>
 
-            <h2 class="ft-heading">
-              ${escapeHtml(challenge.name || "FIT TOGETHER")}
-            </h2>
+            ${brandHtml(challenge.name || "FIT TOGETHER")}
 
             <p class="ft-subtitle">
               Ciao ${escapeHtml(ownMember.display_name)}!
